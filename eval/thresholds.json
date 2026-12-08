@@ -1,0 +1,7 @@
+{
+  "deepfilternet3": {
+    "e2e_min_output_rms_dbfs": -50,
+    "e2e_max_delay_ms": 60,
+    "e2e_min_pause_noise_drop_db": 15
+  }
+}

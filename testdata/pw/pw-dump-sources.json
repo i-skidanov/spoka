@@ -1,0 +1,136 @@
+[
+ {
+  "id": 35,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Input/Audio",
+    "media.name": "Noise Canceling source",
+    "node.description": "Noise Canceling source",
+    "node.name": "capture.rnnoise_source",
+    "node.passive": true,
+    "node.virtual": true,
+    "object.id": 35,
+    "object.serial": 35
+   }
+  }
+ },
+ {
+  "id": 36,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Audio/Source",
+    "media.name": "Noise Canceling source",
+    "node.description": "Noise Canceling source",
+    "node.name": "rnnoise_source",
+    "node.virtual": true,
+    "object.id": 36,
+    "object.serial": 36
+   }
+  }
+ },
+ {
+  "id": 57,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "api.alsa.pcm.stream": "playback",
+    "device.api": "alsa",
+    "device.id": 49,
+    "factory.name": "api.alsa.pcm.sink",
+    "media.class": "Audio/Sink",
+    "node.description": "Family 17h/19h HD Audio Controller Analog Stereo",
+    "node.name": "alsa_output.pci-0000_04_00.6.analog-stereo",
+    "node.nick": "ALC257 Analog",
+    "object.id": 57,
+    "object.serial": 57
+   }
+  }
+ },
+ {
+  "id": 58,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "api.alsa.pcm.stream": "capture",
+    "device.api": "alsa",
+    "device.id": 49,
+    "factory.name": "api.alsa.pcm.source",
+    "media.class": "Audio/Source",
+    "node.description": "Family 17h/19h HD Audio Controller Analog Stereo",
+    "node.name": "alsa_input.pci-0000_04_00.6.analog-stereo",
+    "node.nick": "ALC257 Analog",
+    "object.id": 58,
+    "object.serial": 58
+   }
+  }
+ },
+ {
+  "id": 78,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "api.alsa.pcm.stream": "playback",
+    "device.api": "alsa",
+    "device.id": 95,
+    "factory.name": "api.alsa.pcm.sink",
+    "media.class": "Audio/Sink",
+    "node.description": "EarPods Analog Stereo",
+    "node.name": "alsa_output.usb-Apple__Inc._EarPods_0000000000-00.analog-stereo",
+    "node.nick": "EarPods",
+    "object.id": 78,
+    "object.serial": 285
+   }
+  }
+ },
+ {
+  "id": 83,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "api.alsa.pcm.stream": "capture",
+    "device.api": "alsa",
+    "device.id": 95,
+    "factory.name": "api.alsa.pcm.source",
+    "media.class": "Audio/Source",
+    "node.description": "EarPods Mono",
+    "node.name": "alsa_input.usb-Apple__Inc._EarPods_0000000000-00.mono-fallback",
+    "node.nick": "EarPods",
+    "object.id": 83,
+    "object.serial": 286
+   }
+  }
+ },
+ {
+  "id": 93,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Stream/Input/Audio",
+    "media.name": "Spoka-DFN-demo",
+    "node.description": "Spoka-DFN-demo",
+    "node.name": "spoka_dfn_demo_in",
+    "node.passive": true,
+    "node.virtual": true,
+    "object.id": 93,
+    "object.serial": 404
+   }
+  }
+ },
+ {
+  "id": 94,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "media.class": "Audio/Source",
+    "media.name": "Spoka-DFN-demo",
+    "node.description": "Spoka-DFN-demo",
+    "node.name": "spoka_dfn_demo",
+    "node.virtual": true,
+    "object.id": 94,
+    "object.serial": 405
+   }
+  }
+ }
+]
