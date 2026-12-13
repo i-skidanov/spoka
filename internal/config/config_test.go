@@ -11,7 +11,7 @@ import (
 // configName is deliberately not the app's file name, so an implementation that ignores the name argument fails.
 const configName = "settings.json"
 
-var loadDefaults = Settings{Mic: "m0", AttenuationLimitDB: 40, PluginPath: "/opt/dfn.so"}
+var loadDefaults = Settings{Mic: "m0", AttenuationLimitDB: 40, Model: "dfn3"}
 
 // errString returns err's text, or "" for a nil error.
 func errString(err error) string {
@@ -21,26 +21,13 @@ func errString(err error) string {
 	return err.Error()
 }
 
-func TestDefaults_HomeWithOrWithoutTrailingSlash_GivesStandardSettings(t *testing.T) {
-	want := Settings{Mic: "", AttenuationLimitDB: 100, PluginPath: "/home/u/.ladspa/libdeep_filter_ladspa.so"}
-	for _, home := range []string{"/home/u", "/home/u/"} {
-		t.Run(home, func(t *testing.T) {
-			got := Defaults(home)
-
-			if got != want {
-				t.Errorf("Defaults(%q) = %#v, want %#v", home, got, want)
-			}
-		})
-	}
-}
-
 func TestValidate_Defaults_ReturnsNil(t *testing.T) {
-	s := Defaults("/home/u")
+	s := Defaults()
 
 	err := Validate(s)
 
 	if err != nil {
-		t.Errorf("Validate(Defaults(%q)) = %v, want nil", "/home/u", err)
+		t.Errorf("Validate(Defaults()) = %v, want nil", err)
 	}
 }
 
@@ -56,38 +43,13 @@ func TestValidate_AttenuationLimitBounds_RejectsOutsideZeroToHundred(t *testing.
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprint(c.limit), func(t *testing.T) {
-			s := Defaults("/home/u")
+			s := Defaults()
 			s.AttenuationLimitDB = c.limit
 
 			err := Validate(s)
 
 			if got := errString(err); got != c.wantErr {
 				t.Errorf("Validate(limit=%d) error = %q, want %q", c.limit, got, c.wantErr)
-			}
-		})
-	}
-}
-
-func TestValidate_PluginPath_RejectsEmptyRelativeOrControlCharacter(t *testing.T) {
-	cases := []struct {
-		path    string
-		wantErr string
-	}{
-		{"/opt/ladspa/libdeep_filter_ladspa.so", ""},
-		{"", "plugin path is not set"},
-		{"libdeep_filter_ladspa.so", `plugin path must be absolute, got "libdeep_filter_ladspa.so"`},
-		{"/home/u/.ladspa/lib\ndeep.so", "plugin path contains a control character"},
-		{"/home/u/.ladspa/lib\x7fdeep.so", "plugin path contains a control character"},
-	}
-	for _, c := range cases {
-		t.Run(fmt.Sprintf("%q", c.path), func(t *testing.T) {
-			s := Defaults("/home/u")
-			s.PluginPath = c.path
-
-			err := Validate(s)
-
-			if got := errString(err); got != c.wantErr {
-				t.Errorf("Validate(PluginPath=%q) error = %q, want %q", c.path, got, c.wantErr)
 			}
 		})
 	}
@@ -103,7 +65,7 @@ func TestValidate_MicExactlySpoka_RejectedButSpokaUsbAccepted(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%q", c.mic), func(t *testing.T) {
-			s := Defaults("/home/u")
+			s := Defaults()
 			s.Mic = c.mic
 
 			err := Validate(s)
@@ -131,7 +93,7 @@ func TestValidate_MicControlCharacter_RejectsOnlyControlCharacters(t *testing.T)
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%q", c.mic), func(t *testing.T) {
-			s := Defaults("/home/u")
+			s := Defaults()
 			s.Mic = c.mic
 
 			err := Validate(s)
@@ -147,18 +109,15 @@ func TestValidate_SeveralInvalidFields_ReturnsFirstInCheckOrder(t *testing.T) {
 	cases := []struct {
 		name    string
 		limit   int
-		path    string
 		mic     string
 		wantErr string
 	}{
-		{"all invalid", 101, "relative.so", "spoka", "attenuation limit must be between 0 and 100 dB, got 101"},
-		{"path and mic invalid", 50, "relative.so", "spoka", `plugin path must be absolute, got "relative.so"`},
-		{"empty path and mic control", 50, "", "mic\nx", "plugin path is not set"},
-		{"only mic invalid", 50, "/opt/p.so", "spoka", `mic "spoka" is Spoka's own source`},
+		{"limit and mic invalid", 101, "spoka", "attenuation limit must be between 0 and 100 dB, got 101"},
+		{"only mic invalid", 50, "spoka", `mic "spoka" is Spoka's own source`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := Settings{Mic: c.mic, AttenuationLimitDB: c.limit, PluginPath: c.path}
+			s := Settings{Mic: c.mic, AttenuationLimitDB: c.limit, Model: "dfn3"}
 
 			err := Validate(s)
 
@@ -188,8 +147,36 @@ func TestLoad_MissingFile_ReturnsDefaults(t *testing.T) {
 	}
 }
 
+func TestLoad_MissingFullOrModellessFile_ReturnsDefaultsFileValuesOrEmptyModel(t *testing.T) {
+	cases := []struct {
+		name  string
+		fsys  *fakeFS
+		mic   string
+		limit int
+		model string
+	}{
+		{"missing file", &fakeFS{}, "", 100, ""},
+		{"full file", &fakeFS{files: map[string][]byte{configName: []byte(`{"mic": "alsa_input.a", "attenuation_limit_db": 40, "model": "dfn3"}`)}},
+			"alsa_input.a", 40, "dfn3"},
+		{"no model key", &fakeFS{files: map[string][]byte{configName: []byte(`{"mic": "alsa_input.a", "attenuation_limit_db": 40}`)}},
+			"alsa_input.a", 40, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			want := Settings{Mic: c.mic, AttenuationLimitDB: c.limit}
+			want.Model = c.model
+
+			got, err := Load(c.fsys, configName, Defaults())
+
+			if err != nil || got != want {
+				t.Errorf("Load(%q) = %#v, %v; want %#v, nil", configName, got, err, want)
+			}
+		})
+	}
+}
+
 func TestLoad_FileOnlyAtAnotherName_ReturnsDefaults(t *testing.T) {
-	fsys := &fakeFS{files: map[string][]byte{"spoka.json": []byte(`{"mic":"m1","attenuation_limit_db":0,"plugin_path":"/opt/other.so"}`)}}
+	fsys := &fakeFS{files: map[string][]byte{"spoka.json": []byte(`{"mic":"m1","attenuation_limit_db":0,"model":"test"}`)}}
 
 	got, err := Load(fsys, configName, loadDefaults)
 
@@ -204,11 +191,11 @@ func TestLoad_ExistingFile_OverridesOnlyPresentFields(t *testing.T) {
 		body string
 		want Settings
 	}{
-		{"full file", `{"mic":"m1","attenuation_limit_db":70,"plugin_path":"/opt/other.so"}`,
-			Settings{Mic: "m1", AttenuationLimitDB: 70, PluginPath: "/opt/other.so"}},
-		{"only mic", `{"mic":"m1"}`, Settings{Mic: "m1", AttenuationLimitDB: 40, PluginPath: "/opt/dfn.so"}},
-		{"only plugin path", `{"plugin_path":"/opt/other.so"}`, Settings{Mic: "m0", AttenuationLimitDB: 40, PluginPath: "/opt/other.so"}},
-		{"explicit zero attenuation", `{"attenuation_limit_db":0}`, Settings{Mic: "m0", AttenuationLimitDB: 0, PluginPath: "/opt/dfn.so"}},
+		{"full file", `{"mic":"m1","attenuation_limit_db":70,"model":"test"}`,
+			Settings{Mic: "m1", AttenuationLimitDB: 70, Model: "test"}},
+		{"only mic", `{"mic":"m1"}`, Settings{Mic: "m1", AttenuationLimitDB: 40, Model: "dfn3"}},
+		{"only model", `{"model":"test"}`, Settings{Mic: "m0", AttenuationLimitDB: 40, Model: "test"}},
+		{"explicit zero attenuation", `{"attenuation_limit_db":0}`, Settings{Mic: "m0", AttenuationLimitDB: 0, Model: "dfn3"}},
 		{"empty object", `{}`, loadDefaults},
 	}
 	for _, c := range cases {
@@ -219,6 +206,37 @@ func TestLoad_ExistingFile_OverridesOnlyPresentFields(t *testing.T) {
 
 			if err != nil || got != c.want {
 				t.Errorf("Load(%s) = %#v, %v; want %#v, nil", c.body, got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestLoad_PluginPathField_IgnoredWhileOtherFieldsStayStrict(t *testing.T) {
+	cases := []struct {
+		name    string
+		body    string
+		want    Settings
+		wantErr string
+	}{
+		{"v1 path", `{"mic": "alsa_input.x", "attenuation_limit_db": 100, "plugin_path": "/home/u/.ladspa/libdeep_filter_ladspa.so"}`,
+			Settings{Mic: "alsa_input.x", AttenuationLimitDB: 100}, ""},
+		{"relative path", `{"plugin_path": "x.so"}`, Settings{AttenuationLimitDB: 100}, ""},
+		{"number", `{"plugin_path": 5}`, Settings{AttenuationLimitDB: 100}, ""},
+		{"null", `{"plugin_path": null}`, Settings{AttenuationLimitDB: 100}, ""},
+		{"unknown plugin", `{"plugin": "x"}`, Settings{}, `load config: json: unknown field "plugin"`},
+		{"unknown plugin_paths", `{"plugin_paths": "x"}`, Settings{}, `load config: json: unknown field "plugin_paths"`},
+		{"model number", `{"model": 5}`, Settings{},
+			"load config: json: cannot unmarshal number into Go struct field Settings.model of type string"},
+		{"model upper case", `{"model": "DFN3"}`, Settings{AttenuationLimitDB: 100, Model: "DFN3"}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fsys := &fakeFS{files: map[string][]byte{configName: []byte(c.body)}}
+
+			got, err := Load(fsys, configName, Defaults())
+
+			if got != c.want || errString(err) != c.wantErr {
+				t.Errorf("Load(%s) = %#v, %q; want %#v, %q", c.body, got, errString(err), c.want, c.wantErr)
 			}
 		})
 	}
@@ -271,8 +289,8 @@ func TestLoad_ReadErrorOtherThanNotExist_ReturnsPrefixedErrorAndZeroSettings(t *
 
 func TestSave_ValidSettings_WritesIndentedJSONWithTrailingNewline(t *testing.T) {
 	fsys := &fakeFS{}
-	s := Settings{Mic: "m1", AttenuationLimitDB: 100, PluginPath: "/home/u/.ladspa/libdeep_filter_ladspa.so"}
-	want := "{\n  \"mic\": \"m1\",\n  \"attenuation_limit_db\": 100,\n  \"plugin_path\": \"/home/u/.ladspa/libdeep_filter_ladspa.so\"\n}\n"
+	s := Settings{Mic: "m1", AttenuationLimitDB: 100, Model: "dfn3"}
+	want := "{\n  \"mic\": \"m1\",\n  \"attenuation_limit_db\": 100,\n  \"model\": \"dfn3\"\n}\n"
 
 	err := Save(fsys, configName, s)
 
@@ -281,9 +299,33 @@ func TestSave_ValidSettings_WritesIndentedJSONWithTrailingNewline(t *testing.T) 
 	}
 }
 
+func TestSave_ModelSetOrEmpty_WritesMicAttenuationModelInOrderWithoutPluginPath(t *testing.T) {
+	cases := []struct {
+		name string
+		s    Settings
+		want string
+	}{
+		{"model dfn3", Settings{Mic: "alsa_input.a", AttenuationLimitDB: 100, Model: "dfn3"},
+			"{\n  \"mic\": \"alsa_input.a\",\n  \"attenuation_limit_db\": 100,\n  \"model\": \"dfn3\"\n}\n"},
+		{"empty model of a v1 config", Settings{Mic: "alsa_input.x", AttenuationLimitDB: 100, Model: ""},
+			"{\n  \"mic\": \"alsa_input.x\",\n  \"attenuation_limit_db\": 100,\n  \"model\": \"\"\n}\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fsys := &fakeFS{}
+
+			err := Save(fsys, configName, c.s)
+
+			if got := string(fsys.files[configName]); err != nil || got != c.want {
+				t.Errorf("Save(%#v) wrote %q to %q, %v; want %q, nil", c.s, got, configName, err, c.want)
+			}
+		})
+	}
+}
+
 func TestSave_ThenLoad_ReturnsSavedSettings(t *testing.T) {
 	fsys := &fakeFS{}
-	s := Settings{Mic: "USB Mic \"2\" {x} \\ é", AttenuationLimitDB: 0, PluginPath: "/opt/other.so"}
+	s := Settings{Mic: "USB Mic \"2\" {x} \\ é", AttenuationLimitDB: 0, Model: "test"}
 
 	saveErr := Save(fsys, configName, s)
 	got, loadErr := Load(fsys, configName, loadDefaults)
@@ -295,7 +337,7 @@ func TestSave_ThenLoad_ReturnsSavedSettings(t *testing.T) {
 
 func TestSave_InvalidSettings_ReturnsSaveConfigErrorAndWritesNothing(t *testing.T) {
 	fsys := &fakeFS{}
-	s := Settings{Mic: "m1", AttenuationLimitDB: 101, PluginPath: "/opt/dfn.so"}
+	s := Settings{Mic: "m1", AttenuationLimitDB: 101, Model: "dfn3"}
 	const want = "save config: attenuation limit must be between 0 and 100 dB, got 101"
 
 	err := Save(fsys, configName, s)
@@ -307,7 +349,7 @@ func TestSave_InvalidSettings_ReturnsSaveConfigErrorAndWritesNothing(t *testing.
 
 func TestSave_WriteError_ReturnsSaveConfigWriteError(t *testing.T) {
 	fsys := &fakeFS{writeErr: errors.New("disk full")}
-	s := Settings{Mic: "m1", AttenuationLimitDB: 50, PluginPath: "/opt/dfn.so"}
+	s := Settings{Mic: "m1", AttenuationLimitDB: 50, Model: "dfn3"}
 
 	err := Save(fsys, configName, s)
 

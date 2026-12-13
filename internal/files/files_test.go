@@ -1,6 +1,7 @@
 package files
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/i-skidanov/spoka/internal/config"
 )
@@ -149,16 +151,16 @@ func TestStore_ExistsLoadSave_RoundTripExactJSONAndPrefixedErrors(t *testing.T) 
 			t.Fatalf("Exists() before Save = %v, %q; want false, \"\"", exists, errString(err))
 		}
 		got, err := s.Load()
-		if want := config.Defaults(h); got != want || err != nil {
+		if want := (config.Settings{AttenuationLimitDB: 100}); got != want || err != nil {
 			t.Fatalf("Load() before Save = %+v, %q; want %+v, \"\"", got, errString(err), want)
 		}
 
-		saved := config.Settings{Mic: "alsa_input.a", AttenuationLimitDB: 100, PluginPath: h + "/.ladspa/libdeep_filter_ladspa.so"}
+		saved := config.Settings{Mic: "alsa_input.a", AttenuationLimitDB: 100, Model: "dfn3"}
 		if err := s.Save(saved); err != nil {
 			t.Fatalf("Save(%+v) = %q; want nil", saved, errString(err))
 		}
 		data, rerr := os.ReadFile(cfg + "/spoka/config.json")
-		wantJSON := "{\n  \"mic\": \"alsa_input.a\",\n  \"attenuation_limit_db\": 100,\n  \"plugin_path\": \"" + h + "/.ladspa/libdeep_filter_ladspa.so\"\n}\n"
+		wantJSON := indentedJSON(saved)
 		if rerr != nil || string(data) != wantJSON {
 			t.Fatalf("config.json holds %q (read error %v); want %q", data, rerr, wantJSON)
 		}
@@ -183,14 +185,14 @@ func TestStore_ExistsLoadSave_RoundTripExactJSONAndPrefixedErrors(t *testing.T) 
 			name:    "Save of an invalid attenuation",
 			arrange: func(t *testing.T, x string) {},
 			action: func(s Store) error {
-				return s.Save(config.Settings{AttenuationLimitDB: 101, PluginPath: s.Home + "/p.so"})
+				return s.Save(config.Settings{AttenuationLimitDB: 101, Model: "dfn3"})
 			},
 			wantErr: "save config: attenuation limit must be between 0 and 100 dB, got 101",
 		},
 		{
 			name:    "Save when the spoka folder is a file",
 			arrange: func(t *testing.T, x string) { mustWrite(t, filepath.Join(x, "spoka"), "x") },
-			action:  func(s Store) error { return s.Save(config.Defaults(s.Home)) },
+			action:  func(s Store) error { return s.Save(config.Settings{AttenuationLimitDB: 100}) },
 			wantErr: "save config: mkdir <x>/spoka: not a directory",
 		},
 		{
@@ -239,7 +241,7 @@ func TestStore_ExistsLoadSave_RoundTripExactJSONAndPrefixedErrors(t *testing.T) 
 func TestStore_SaveAtomic_KeepsOldBytesOnFailureAndLeavesNoTempFile(t *testing.T) {
 	const oldJSON = "{\n  \"mic\": \"alsa_input.a_much_longer_older_mic_name\",\n  \"attenuation_limit_db\": 50,\n  \"plugin_path\": \"/old/p.so\"\n}\n"
 	newSettings := func(h string) config.Settings {
-		return config.Settings{Mic: "alsa_input.b", AttenuationLimitDB: 100, PluginPath: h + "/.ladspa/libdeep_filter_ladspa.so"}
+		return config.Settings{Mic: "alsa_input.b", AttenuationLimitDB: 100, Model: "dfn3"}
 	}
 	cases := []struct {
 		name     string
@@ -253,9 +255,7 @@ func TestStore_SaveAtomic_KeepsOldBytesOnFailureAndLeavesNoTempFile(t *testing.T
 			arrange:  func(t *testing.T, dir string) {},
 			settings: newSettings,
 			wantErr:  func(err error) bool { return err == nil },
-			wantFile: func(h string) string {
-				return "{\n  \"mic\": \"alsa_input.b\",\n  \"attenuation_limit_db\": 100,\n  \"plugin_path\": \"" + h + "/.ladspa/libdeep_filter_ladspa.so\"\n}\n"
-			},
+			wantFile: func(h string) string { return indentedJSON(newSettings(h)) },
 		},
 		{
 			name:    "invalid attenuation",
@@ -332,6 +332,49 @@ func TestStore_SaveAtomic_KeepsOldBytesOnFailureAndLeavesNoTempFile(t *testing.T
 			}
 		})
 	}
+}
+
+func TestStore_LoadThenSaveV1ConfigWithPluginPath_LoadLeavesFileUntouchedAndSaveDropsPluginPath(t *testing.T) {
+	const v1JSON = `{"mic": "alsa_input.x", "attenuation_limit_db": 100, "plugin_path": "/home/u/.ladspa/libdeep_filter_ladspa.so"}`
+	x, h := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", x)
+	path := filepath.Join(x, "spoka", "config.json")
+	mustMkdir(t, filepath.Dir(path))
+	mustWrite(t, path, v1JSON)
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC) // a fixed past time, so any rewrite changes it
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	s := Store{Home: h}
+
+	st, err := s.Load()
+
+	want := config.Settings{Mic: "alsa_input.x", AttenuationLimitDB: 100}
+	if st != want || err != nil {
+		t.Fatalf("Load() = %+v, %q; want %+v, \"\"", st, errString(err), want)
+	}
+	data, rerr := os.ReadFile(path)
+	if rerr != nil || string(data) != v1JSON {
+		t.Errorf("config.json after Load holds %q (read error %v); want %q", data, rerr, v1JSON)
+	}
+	if fi, serr := os.Stat(path); serr != nil || !fi.ModTime().Equal(old) {
+		t.Errorf("config.json modification time after Load = %v (stat error %v); want %v", fi.ModTime(), serr, old)
+	}
+
+	if err := s.Save(st); err != nil {
+		t.Fatalf("Save(%+v) = %q; want nil", st, errString(err))
+	}
+	data, rerr = os.ReadFile(path)
+	const wantSaved = "{\n  \"mic\": \"alsa_input.x\",\n  \"attenuation_limit_db\": 100,\n  \"model\": \"\"\n}\n"
+	if rerr != nil || string(data) != wantSaved {
+		t.Errorf("config.json after Save holds %q (read error %v); want %q", data, rerr, wantSaved)
+	}
+}
+
+// indentedJSON is s as config.Save writes it: two-space indented JSON with a trailing newline.
+func indentedJSON(s config.Settings) string {
+	data, _ := json.MarshalIndent(s, "", "  ") // Settings has only strings and ints, so marshalling cannot fail.
+	return string(data) + "\n"
 }
 
 func mustMkdir(t *testing.T, dir string) {

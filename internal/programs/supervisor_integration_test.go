@@ -19,10 +19,10 @@ import (
 	"github.com/i-skidanov/spoka/internal/pwtest"
 )
 
-// writeConfig renders s into a temp spoka.conf and returns its path.
-func writeConfig(t *testing.T, s config.Settings) string {
+// writeConfig renders s with plugin into a temp spoka.conf and returns its path.
+func writeConfig(t *testing.T, s config.Settings, plugin string) string {
 	t.Helper()
-	text, err := pwconf.Render(s)
+	text, err := pwconf.Render(s, plugin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +94,10 @@ func TestSupervisor_RealPipeWireFilter_AppearsRestartsAndStopsClean(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := config.Defaults(home)
+	s := config.Settings{AttenuationLimitDB: 100}
 	s.Mic = pwtest.TestMic
-	if err := pwtest.Ready(s.PluginPath); err != nil {
+	plugin := pwtest.Plugin(home)
+	if err := pwtest.Ready(plugin); err != nil {
 		t.Fatal(err)
 	}
 	remove, err := pwtest.AddTestMic()
@@ -106,7 +107,7 @@ func TestSupervisor_RealPipeWireFilter_AppearsRestartsAndStopsClean(t *testing.T
 	t.Cleanup(func() { _ = remove() })
 
 	t.Run("runs, restarts after SIGKILL and stops on cancel", func(t *testing.T) {
-		path := writeConfig(t, s)
+		path := writeConfig(t, s, plugin)
 		ctx, cancel := context.WithCancel(context.Background())
 		var runErr error
 		stopped := make(chan struct{})
@@ -162,9 +163,7 @@ func TestSupervisor_RealPipeWireFilter_AppearsRestartsAndStopsClean(t *testing.T
 	})
 
 	t.Run("missing plugin makes the child fail", func(t *testing.T) {
-		broken := s
-		broken.PluginPath = filepath.Join(t.TempDir(), "libdeep_filter_ladspa.so")
-		path := writeConfig(t, broken)
+		path := writeConfig(t, s, filepath.Join(t.TempDir(), "libdeep_filter_ladspa.so"))
 
 		c, err := programs.Runner{Config: path}.Start()
 		if err != nil {

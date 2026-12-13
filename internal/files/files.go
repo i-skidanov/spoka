@@ -92,7 +92,7 @@ func (s Store) Exists() (bool, error) {
 
 // Load reads the config file, or returns the defaults when it does not exist.
 func (s Store) Load() (config.Settings, error) {
-	return config.Load(disk{}, s.Path(), config.Defaults(s.Home))
+	return config.Load(disk{}, s.Path(), config.Defaults())
 }
 
 // Save validates st and writes it as the config file, creating its folders.

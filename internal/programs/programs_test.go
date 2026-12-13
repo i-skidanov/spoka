@@ -12,8 +12,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/i-skidanov/spoka/internal/supervise"
 )
@@ -683,4 +685,90 @@ wait
 			t.Errorf("record = %q, %v; want %q", rec, err, "TERM")
 		}
 	})
+}
+
+func TestArch_OnThisMachine_ReturnsUnameMWithoutTrailingNewline(t *testing.T) {
+	out, err := exec.Command("uname", "-m").Output()
+	if err != nil {
+		t.Fatalf("uname -m: %v", err)
+	}
+	want := strings.TrimSuffix(string(out), "\n")
+
+	got, err := Arch()
+
+	if got != want || err != nil {
+		t.Errorf("Arch() = %q, %v; want %q, nil", got, err, want)
+	}
+}
+
+// openPTY opens a pseudo-terminal pair and returns its slave end, the side a shell's standard input is.
+func openPTY(t *testing.T) *os.File {
+	t.Helper()
+	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open /dev/ptmx: %v", err)
+	}
+	t.Cleanup(func() { master.Close() })
+	var unlock, n int32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock))); e != 0 {
+		t.Fatalf("unlock pty: %v", e)
+	}
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), syscall.TIOCGPTN, uintptr(unsafe.Pointer(&n))); e != 0 {
+		t.Fatalf("pty number: %v", e)
+	}
+	slave, err := os.OpenFile("/dev/pts/"+strconv.Itoa(int(n)), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatalf("open pty slave: %v", err)
+	}
+	t.Cleanup(func() { slave.Close() })
+	return slave
+}
+
+func TestIsTerminal_PipeDevNullRegularFileOrPTY_TrueOnlyForPTY(t *testing.T) {
+	tests := []struct {
+		name  string
+		stdin func(t *testing.T) *os.File
+		want  bool
+	}{
+		{"pipe", func(t *testing.T) *os.File {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { r.Close(); w.Close() })
+			return r
+		}, false},
+		{"/dev/null", func(t *testing.T) *os.File {
+			f, err := os.Open(os.DevNull)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { f.Close() })
+			return f
+		}, false},
+		{"regular file", func(t *testing.T) *os.File {
+			path := filepath.Join(t.TempDir(), "answers")
+			if err := os.WriteFile(path, []byte("1\n2\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { f.Close() })
+			return f
+		}, false},
+		{"pseudo-terminal", openPTY, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stdin := tt.stdin(t)
+
+			got := IsTerminal(stdin)
+
+			if got != tt.want {
+				t.Errorf("IsTerminal(%s) = %v, want %v", tt.name, got, tt.want)
+			}
+		})
+	}
 }

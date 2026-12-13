@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -16,27 +15,24 @@ import (
 const OwnNode = "spoka"
 
 type Settings struct {
-	Mic                string `json:"mic"`
-	AttenuationLimitDB int    `json:"attenuation_limit_db"`
-	PluginPath         string `json:"plugin_path"`
+	Mic                string  `json:"mic"`
+	AttenuationLimitDB int     `json:"attenuation_limit_db"`
+	Model              string  `json:"model"`
+	V1PluginPath       ignored `json:"plugin_path,omitzero"` // v1 files still name a plugin; accept the key, keep nothing
 }
 
-func Defaults(home string) Settings {
-	return Settings{AttenuationLimitDB: 100, PluginPath: filepath.Join(home, ".ladspa", "libdeep_filter_ladspa.so")}
+// ignored accepts any JSON value and stores nothing.
+type ignored struct{}
+
+func (*ignored) UnmarshalJSON([]byte) error { return nil }
+
+func Defaults() Settings {
+	return Settings{AttenuationLimitDB: 100}
 }
 
 func Validate(s Settings) error {
 	if s.AttenuationLimitDB < 0 || s.AttenuationLimitDB > 100 {
 		return fmt.Errorf("attenuation limit must be between 0 and 100 dB, got %d", s.AttenuationLimitDB)
-	}
-	if s.PluginPath == "" {
-		return fmt.Errorf("plugin path is not set")
-	}
-	if !filepath.IsAbs(s.PluginPath) {
-		return fmt.Errorf("plugin path must be absolute, got %q", s.PluginPath)
-	}
-	if strings.ContainsFunc(s.PluginPath, unicode.IsControl) {
-		return fmt.Errorf("plugin path contains a control character")
 	}
 	if s.Mic == OwnNode {
 		return fmt.Errorf("mic %q is Spoka's own source", s.Mic)
@@ -90,9 +86,17 @@ func Save(fsys FileWriter, name string, s Settings) error {
 	if err := Validate(s); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
-	data, _ := json.MarshalIndent(s, "", "  ") // Settings has only strings and ints, so marshalling cannot fail.
+	data, _ := json.MarshalIndent(s, "", "  ") // Settings has only strings, ints and an empty struct, so marshalling cannot fail.
 	if err := fsys.WriteFile(name, append(data, '\n')); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
+}
+
+// CatalogEntry is one model of the catalog: its id and name, whether it runs on
+// the asked arch, and its list line.
+type CatalogEntry struct {
+	ID, Name  string
+	Available bool
+	Line      string
 }

@@ -92,12 +92,33 @@ func TestReady_SpokaNodeRunning_ReportsSpokaAlreadyRunning(t *testing.T) {
 }
 
 func TestReady_PluginMissing_ReportsPluginPath(t *testing.T) {
+	fakePwDump(t, pwNodes("alsa_input.a")) // a running Spoka on this machine must not change the answer
 	missing := filepath.Join(t.TempDir(), "libdeep_filter_ladspa.so")
 
 	got := errText(Ready(missing))
 
 	if want := "DeepFilterNet3 plugin not found at " + missing; got != want {
 		t.Errorf("Ready = %q, want %q", got, want)
+	}
+}
+
+func TestReady_PluginMissingFromModelDir_ReportsModelDirPath(t *testing.T) {
+	data, home := t.TempDir(), t.TempDir()
+	for _, tc := range []struct{ name, xdg, dir string }{
+		{"XDG_DATA_HOME set", data, data},
+		{"XDG_DATA_HOME empty", "", filepath.Join(home, ".local", "share")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakePwDump(t, pwNodes("alsa_input.a")) // a running Spoka on this machine must not change the answer
+			t.Setenv("XDG_DATA_HOME", tc.xdg)
+
+			got := errText(Ready(Plugin(home)))
+
+			want := "DeepFilterNet3 plugin not found at " + filepath.Join(tc.dir, "spoka", "models", "dfn3", "libdeep_filter_ladspa.so")
+			if got != want {
+				t.Errorf("Ready(Plugin(%q)) = %q, want %q", home, got, want)
+			}
+		})
 	}
 }
 

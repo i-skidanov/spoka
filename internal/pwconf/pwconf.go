@@ -5,19 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/i-skidanov/spoka/internal/config"
 )
 
-// Render returns the filter-chain config text for s.
-func Render(s config.Settings) (string, error) {
+// PluginFile is the file name of the LADSPA plugin inside a model directory.
+const PluginFile = "libdeep_filter_ladspa.so"
+
+// Render returns the filter-chain config text for s running the LADSPA plugin at plugin.
+func Render(s config.Settings, plugin string) (string, error) {
 	if s.Mic == "" {
 		return "", errors.New("mic is not set")
 	}
 	if err := config.Validate(s); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf(template, escape.Replace(s.PluginPath), s.AttenuationLimitDB, escape.Replace(s.Mic), config.OwnNode), nil
+	if strings.ContainsFunc(plugin, unicode.IsControl) {
+		return "", errors.New("plugin path contains a control character")
+	}
+	return fmt.Sprintf(template, escape.Replace(plugin), s.AttenuationLimitDB, escape.Replace(s.Mic), config.OwnNode), nil
 }
 
 // escape makes a value safe inside a double-quoted SPA-JSON string.

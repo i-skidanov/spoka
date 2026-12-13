@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/i-skidanov/spoka/internal/supervise"
 )
@@ -22,13 +23,43 @@ type Lister struct {
 }
 
 // Dump runs pw-dump and returns its stdout; on timeout it kills pw-dump and everything it started.
-func (l Lister) Dump() ([]byte, error) {
-	out, err := run(l.Timeout, "pw-dump")
+func (l Lister) Dump() ([]byte, error) { return l.DumpContext(context.Background()) }
+
+// DumpContext is Dump that also kills pw-dump and everything it started once ctx is done.
+func (l Lister) DumpContext(ctx context.Context) ([]byte, error) {
+	out, err := run(ctx, l.Timeout, "pw-dump")
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
+
+// Arch returns the machine hardware name uname -m prints.
+// It asks the kernel, not the uname program: setup must work with any PATH.
+func Arch() (string, error) {
+	var u syscall.Utsname
+	err := syscall.Uname(&u)
+	var machine []byte
+	for _, c := range u.Machine {
+		if c == 0 {
+			break
+		}
+		machine = append(machine, byte(c))
+	}
+	return string(machine), err
+}
+
+// IsTerminal reports whether f is a terminal: only a terminal answers the TCGETS ioctl.
+func IsTerminal(f *os.File) bool {
+	var t syscall.Termios
+	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&t)))
+	return e == 0
+}
+
+// Terminal tells setup whether File, standard input in spoka, is a terminal.
+type Terminal struct{ File *os.File }
+
+func (t Terminal) IsTerminal() bool { return IsTerminal(t.File) }
 
 // Service controls the spoka user unit with systemctl.
 type Service struct {
@@ -38,7 +69,7 @@ type Service struct {
 // IsActive reports whether the unit is running from the state systemctl is-active prints;
 // its exit code varies across systemd versions (255 exits 4 for a unit not installed yet).
 func (s Service) IsActive() (bool, error) {
-	out, err := run(s.Timeout, "systemctl", "--user", "is-active", "spoka")
+	out, err := run(context.Background(), s.Timeout, "systemctl", "--user", "is-active", "spoka")
 	switch strings.TrimSpace(string(out)) {
 	case "active", "activating", "reloading":
 		return true, nil
@@ -65,8 +96,8 @@ func (s Service) Restart() error {
 
 // run runs name with args and returns its stdout; on timeout it kills the program and everything it started.
 // Errors start with the command line and wrap the *exec.ExitError of a failed run; a failed run still returns its stdout.
-func run(timeout time.Duration, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func run(parent context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -114,7 +145,7 @@ func (u Units) Install() error {
 
 // systemctl runs systemctl --user with args, discarding its stdout.
 func systemctl(timeout time.Duration, args ...string) error {
-	_, err := run(timeout, "systemctl", append([]string{"--user"}, args...)...)
+	_, err := run(context.Background(), timeout, "systemctl", append([]string{"--user"}, args...)...)
 	return err
 }
 

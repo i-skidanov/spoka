@@ -195,7 +195,8 @@ func startTestMic(t *testing.T) {
 	}
 }
 
-// startServe builds spoka, saves settings as its config and starts spoka serve with its runtime folder under dir.
+// startServe builds spoka, saves settings as its config and starts spoka serve with its runtime folder under dir;
+// serve runs the plugin of the installed model in the real data directory (pwtest.Plugin).
 // It returns the command, its stderr and the filter config path that names its pipewire child.
 func startServe(t *testing.T, dir string, settings config.Settings) (*exec.Cmd, *bytes.Buffer, string) {
 	t.Helper()
@@ -341,9 +342,10 @@ func TestE2E_ServeFiltersNoisyClipFromTestMic_MeetsThresholdsAndLeavesNoProcess(
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := config.Defaults(home)
+	settings := config.Settings{AttenuationLimitDB: 100}
 	settings.Mic = pwtest.TestMic
-	if err := pwtest.Ready(settings.PluginPath); err != nil {
+	settings.Model = "dfn3"
+	if err := pwtest.Ready(pwtest.Plugin(home)); err != nil {
 		t.Fatal(err)
 	}
 	c := buildClip(t)

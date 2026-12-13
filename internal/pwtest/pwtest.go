@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/i-skidanov/spoka/internal/config"
+	"github.com/i-skidanov/spoka/internal/models"
 	"github.com/i-skidanov/spoka/internal/programs"
+	"github.com/i-skidanov/spoka/internal/pwconf"
 )
 
 // TestMic is the node name of the test source the integration tests capture from.
@@ -33,6 +36,11 @@ func Ready(plugin string) error {
 		return errors.New("DeepFilterNet3 plugin not found at " + plugin)
 	}
 	return nil
+}
+
+// Plugin is the plugin path of the installed dfn3 model in the model directory under home.
+func Plugin(home string) string {
+	return filepath.Join(models.Dir(home, "dfn3"), pwconf.PluginFile)
 }
 
 // Leftovers fails when nodes the integration tests create are still in pw-dump.
